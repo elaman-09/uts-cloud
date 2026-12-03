@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UTS Cloud</title>
+<style>
+  :root { --bg:#f4f6fb; --ink:#1b2a41; --blue:#0b5ed7; --chip:#e4e8f1; --line:#d5dbe7; --muted:#6b778c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:"Segoe UI",system-ui,-apple-system,Arial,sans-serif; }
+  main { max-width:820px; margin:0 auto; padding:40px 20px 60px; }
+  h1 { color:var(--blue); font-size:2.3rem; margin:0 0 22px; }
+  p.sub { margin:0 0 20px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:10px; }
+  input { font:inherit; padding:13px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); }
+  input.f { flex:1 1 200px; min-width:0; }
+  input:focus-visible, button:focus-visible { outline:3px solid #9ec5fe; outline-offset:1px; }
+  button { font:inherit; border:0; border-radius:8px; cursor:pointer; }
+  .add { background:var(--blue); color:#fff; padding:13px 12px; }
+  .add:hover { background:#0a53be; }
+  .add:disabled { opacity:.6; cursor:wait; }
+  .filters { margin:20px 0; display:flex; gap:6px; }
+  .filters button { background:var(--chip); color:var(--ink); padding:11px 12px; }
+  .filters button[aria-pressed="true"] { background:var(--blue); color:#fff; }
+  #msg { margin:0 0 14px; min-height:1.4em; }
+  #msg.err { color:#b42318; }
+  ul { list-style:none; margin:0; padding:0; display:grid; gap:10px; }
+  li { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 16px; display:flex; gap:14px; align-items:center; }
+  li input[type=checkbox] { width:20px; height:20px; accent-color:var(--blue); flex:none; }
+  .info { flex:1; min-width:0; }
+  .judul { font-weight:600; overflow-wrap:anywhere; }
+  .meta { color:var(--muted); font-size:.9rem; margin-top:3px; }
+  li.done .judul { text-decoration:line-through; color:var(--muted); }
+  li.late .tgl { color:#b42318; font-weight:600; }
+  .del { background:transparent; color:var(--muted); padding:8px 10px; }
+  .del:hover { color:#b42318; }
+  .empty { color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>UTS CLOUD</h1>
+  <p class="sub">Catat tugas kuliah, tandai selesai, dan pantau tenggatnya.</p>
+
+  <div class="row">
+    <input class="f" id="nama" placeholder="Nama" autocomplete="name">
+    <input class="f" id="nim" placeholder="NIM" inputmode="numeric">
+    <input class="f" id="judul" placeholder="Judul tugas / mata kuliah">
+  </div>
+  <div class="row">
+    <input type="date" id="deadline" aria-label="Tenggat">
+    <button class="add" id="tambah">Tambah</button>
+  </div>
+
+  <div class="filters" role="group" aria-label="Filter tugas">
+    <button data-f="" aria-pressed="true">Semua</button>
+    <button data-f="belum" aria-pressed="false">Belum</button>
+    <button data-f="selesai" aria-pressed="false">Selesai</button>
+  </div>
+
+  <p id="msg" role="status"></p>
+  <ul id="list"></ul>
+</main>
+
+<script>
+/* ============ ISI BAGIAN INI ============
+   Supabase: Project Settings > Kunci API
+   Pakai anon / publishable key (JANGAN service_role). */
+window.CONFIG = {
+  SUPABASE_URL: "https://lnrnvdfqyqsudypyfanb.supabase.co",
+  SUPABASE_KEY: "sb_publishable_5ZbncVZhVL8bssM1pRF9Rg__nEWV9aw",
+};
+</script>
+
+<script>
+// Akses data: memanggil Supabase REST langsung dari browser.
+(function (root) {
+  const cfg = () => root.CONFIG || {};
+
+  function configured() {
+    const c = cfg();
+    return !!c.SUPABASE_URL && !!c.SUPABASE_KEY &&
+      !c.SUPABASE_URL.includes("GANTI") && !c.SUPABASE_KEY.includes("GANTI");
+  }
+
+  async function request(method, query, body) {
+    if (!configured()) throw new Error("Isi SUPABASE_URL dan SUPABASE_KEY di bagian CONFIG pada index.html");
+    const c = cfg();
+    const headers = { apikey: c.SUPABASE_KEY, "Content-Type": "application/json", Prefer: "return=representation" };
+    if (c.SUPABASE_KEY.startsWith("eyJ")) headers.Authorization = "Bearer " + c.SUPABASE_KEY; // kunci lama (JWT)
+    const res = await fetch(c.SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/tasks" + query, {
+      method, headers, body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { /* abaikan */ }
+    if (!res.ok) throw new Error((data && (data.message || data.error)) || "Permintaan gagal (" + res.status + ")");
+    return data;
+  }
+
+  root.TasksAPI = {
+    configured,
+    list(status) {
+      let q = "?select=*&order=deadline.asc.nullslast,dibuat.asc";
+      if (status === "belum") q += "&selesai=eq.false";
+      if (status === "selesai") q += "&selesai=eq.true";
+      return request("GET", q);
+    },
+    async add({ nama, nim, judul, deadline }) {
+      nama = (nama || "").trim(); nim = (nim || "").trim(); judul = (judul || "").trim();
+      if (!nama || !nim || !judul) throw new Error("Nama, NIM, dan judul
