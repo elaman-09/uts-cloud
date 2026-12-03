@@ -63,9 +63,6 @@
 </main>
 
 <script>
-/* ============ ISI BAGIAN INI ============
-   Supabase: Project Settings > Kunci API
-   Pakai anon / publishable key (JANGAN service_role). */
 window.CONFIG = {
   SUPABASE_URL: "https://lnrnvdfqyqsudypyfanb.supabase.co",
   SUPABASE_KEY: "sb_publishable_5ZbncVZhVL8bssM1pRF9Rg__nEWV9aw",
@@ -108,4 +105,128 @@ window.CONFIG = {
     },
     async add({ nama, nim, judul, deadline }) {
       nama = (nama || "").trim(); nim = (nim || "").trim(); judul = (judul || "").trim();
-      if (!nama || !nim || !judul) throw new Error("Nama, NIM, dan judul
+      if (!nama || !nim || !judul) throw new Error("Nama, NIM, dan judul tugas wajib diisi.");
+      const rows = await request("POST", "", { nama, nim, judul, deadline: deadline || null });
+      return rows && rows[0];
+    },
+    async toggle(id, selesai) {
+      return request("PATCH", "?id=eq." + encodeURIComponent(id), { selesai });
+    },
+    async remove(id) {
+      return request("DELETE", "?id=eq." + encodeURIComponent(id));
+    },
+  };
+})(window);
+</script>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const list = $("list"), msg = $("msg"), btn = $("tambah");
+  let filter = "";
+
+  function say(text, isErr) {
+    msg.textContent = text || "";
+    msg.className = isErr ? "err" : "";
+  }
+
+  function fmt(d) {
+    if (!d) return "Tanpa tenggat";
+    const [y, m, day] = d.split("-");
+    return day + "/" + m + "/" + y;
+  }
+
+  function render(rows) {
+    list.innerHTML = "";
+    if (!rows || !rows.length) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "Belum ada tugas.";
+      list.appendChild(li);
+      return;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    rows.forEach((t) => {
+      const li = document.createElement("li");
+      if (t.selesai) li.classList.add("done");
+      if (!t.selesai && t.deadline && t.deadline < today) li.classList.add("late");
+
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !!t.selesai;
+      cb.setAttribute("aria-label", "Tandai selesai");
+      cb.addEventListener("change", async () => {
+        try { await TasksAPI.toggle(t.id, cb.checked); await load(); }
+        catch (e) { say(e.message, true); cb.checked = !cb.checked; }
+      });
+
+      const info = document.createElement("div");
+      info.className = "info";
+      const j = document.createElement("div");
+      j.className = "judul";
+      j.textContent = t.judul;
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const tgl = document.createElement("span");
+      tgl.className = "tgl";
+      tgl.textContent = fmt(t.deadline);
+      meta.appendChild(tgl);
+      meta.appendChild(document.createTextNode(" · " + t.nama + " (" + t.nim + ")"));
+      info.appendChild(j);
+      info.appendChild(meta);
+
+      const del = document.createElement("button");
+      del.className = "del";
+      del.textContent = "Hapus";
+      del.addEventListener("click", async () => {
+        try { await TasksAPI.remove(t.id); await load(); }
+        catch (e) { say(e.message, true); }
+      });
+
+      li.append(cb, info, del);
+      list.appendChild(li);
+    });
+  }
+
+  async function load() {
+    try {
+      const rows = await TasksAPI.list(filter);
+      render(rows);
+      say("");
+    } catch (e) {
+      say(e.message, true);
+    }
+  }
+
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      await TasksAPI.add({
+        nama: $("nama").value, nim: $("nim").value,
+        judul: $("judul").value, deadline: $("deadline").value,
+      });
+      $("judul").value = "";
+      $("deadline").value = "";
+      say("Tugas ditambahkan.");
+      await load();
+    } catch (e) {
+      say(e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.querySelectorAll(".filters button").forEach((b) => {
+    b.addEventListener("click", () => {
+      filter = b.dataset.f;
+      document.querySelectorAll(".filters button").forEach((x) =>
+        x.setAttribute("aria-pressed", String(x === b)));
+      load();
+    });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>
